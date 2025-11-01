@@ -1,2 +1,11 @@
 streamlit
 fastapi
+scikit-learn
+pandas
+xgboost
+lightgbm
+catboost
+optuna
+category-encoders
+requests
+uvicorn[standard]
