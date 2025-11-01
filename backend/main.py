@@ -105,6 +105,43 @@ async def predict(file: UploadFile = File(...), model_name: str = Form(...)):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+class ManualPredictionRequest(BaseModel):
+    features: dict
+
+@app.post("/predict-manual")
+async def predict_manual(request: ManualPredictionRequest, model_name: str):
+    if trainer_instance is None:
+        raise HTTPException(status_code=404, detail="No trained models available.")
+
+    try:
+        features_df = pd.DataFrame([request.features])
+
+        # Ensure column order is the same as in training
+        if hasattr(trainer_instance, 'X_train_preprocessed_df'):
+            ordered_cols = trainer_instance.X_train_preprocessed_df.columns
+            features_df = features_df.reindex(columns=ordered_cols)
+
+        prediction = trainer_instance.predict(features_df, model_name=model_name)
+
+        # JSON serializer friendly type
+        predicted_price = float(prediction[0])
+
+        return {"predicted_price": predicted_price}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/preprocessed-sample")
+async def get_preprocessed_sample():
+    if trainer_instance is None:
+        raise HTTPException(status_code=404, detail="No model has been trained yet.")
+
+    sample = trainer_instance.get_preprocessed_sample()
+
+    if sample is None:
+        raise HTTPException(status_code=404, detail="Preprocessed sample not available.")
+
+    return sample
+
 @app.get("/status")
 async def get_status():
     if trainer_instance:

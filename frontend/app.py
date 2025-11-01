@@ -224,39 +224,119 @@ elif page == "🔮 Make Predictions":
     if status['status'] != 'trained':
         st.warning("⚠️ No trained models available on the backend. Please train models first.")
     else:
-        st.markdown('<div class="sub-header">📝 Input Data for Prediction</div>', unsafe_allow_html=True)
+        available_models = status['models']
 
-        uploaded_pred_file = st.file_uploader("Upload CSV file with house features", type=['csv'])
+        # Prediction method tabs
+        pred_method = st.radio(
+            "Select Prediction Method",
+            ["📁 Batch Prediction (CSV)", "✍️ Manual Prediction"],
+            horizontal=True,
+            label_visibility='collapsed'
+        )
 
-        if uploaded_pred_file:
-            pred_df = pd.read_csv(uploaded_pred_file)
-            st.success(f"✅ File uploaded: {pred_df.shape[0]} houses to predict")
+        st.markdown("---")
 
-            with st.expander("📊 View data"):
-                st.dataframe(pred_df.head())
+        if pred_method == "📁 Batch Prediction (CSV)":
+            st.markdown('<div class="sub-header">📝 Upload Data for Batch Prediction</div>', unsafe_allow_html=True)
+            uploaded_pred_file = st.file_uploader("Upload CSV file with house features", type=['csv'])
 
-            available_models = status['models']
-            selected_model = st.selectbox("Select model for prediction:", available_models)
+            if uploaded_pred_file:
+                pred_df = pd.read_csv(uploaded_pred_file)
+                st.success(f"✅ File uploaded: {pred_df.shape[0]} houses to predict")
+                with st.expander("📊 View data"):
+                    st.dataframe(pred_df.head())
 
-            if st.button("🔮 Predict Prices", type="primary"):
-                with st.spinner("Making predictions..."):
-                    files = {'file': (uploaded_pred_file.name, uploaded_pred_file.getvalue(), 'text/csv')}
-                    data = {"model_name": selected_model}
+                selected_model_batch = st.selectbox("Select model for prediction:", available_models)
 
-                    response = requests.post(f"{API_URL}/predict", files=files, data=data)
+                if st.button("🔮 Predict Prices (Batch)", type="primary"):
+                    # Batch prediction logic...
+                    with st.spinner("Making batch predictions..."):
+                        files = {'file': (uploaded_pred_file.name, uploaded_pred_file.getvalue(), 'text/csv')}
+                        data = {"model_name": selected_model_batch}
+                        response = requests.post(f"{API_URL}/predict", files=files, data=data)
 
-                    if response.status_code == 200:
-                        predictions_data = response.json()
-                        result_df = pd.DataFrame(predictions_data)
-                        st.success("✅ Predictions completed!")
+                        if response.status_code == 200:
+                            predictions_data = response.json()
+                            result_df = pd.DataFrame(predictions_data)
+                            st.success("✅ Batch predictions completed!")
+                            st.markdown('<div class="sub-header">📊 Prediction Results</div>', unsafe_allow_html=True)
+                            st.dataframe(result_df, use_container_width=True)
+                            csv = result_df.to_csv(index=False).encode('utf-8')
+                            st.download_button("📥 Download Predictions (CSV)", csv, "predictions.csv", "text/csv")
+                        else:
+                            st.error(f"❌ Error during prediction: {response.text}")
 
-                        st.markdown('<div class="sub-header">📊 Prediction Results</div>', unsafe_allow_html=True)
-                        st.dataframe(result_df, use_container_width=True)
+        elif pred_method == "✍️ Manual Prediction":
+            st.markdown('<div class="sub-header">📝 Input Features for Manual Prediction</div>', unsafe_allow_html=True)
 
-                        csv = result_df.to_csv(index=False).encode('utf-8')
-                        st.download_button("📥 Download Predictions (CSV)", csv, "predictions.csv", "text/csv")
-                    else:
-                        st.error(f"❌ Error during prediction: {response.text}")
+            # Get preprocessed sample from backend
+            try:
+                response = requests.get(f"{API_URL}/preprocessed-sample")
+                if response.status_code == 200:
+                    data = response.json()
+                    sample = data['sample']
+                    num_cols = data['numeric_columns']
+                    cat_cols = data['categorical_columns']
+
+                    st.info("💡 Fill in the features below to get a single house price prediction. Default values are from a sample record.")
+
+                    # Create form for manual input
+                    with st.form("manual_prediction_form"):
+                        features = {}
+
+                        # Display inputs in two columns
+                        col1, col2 = st.columns(2)
+
+                        all_cols = num_cols + cat_cols
+
+                        for i, col in enumerate(sorted(all_cols)):
+                            target_col = col1 if i % 2 == 0 else col2
+                            with target_col:
+                                if col in num_cols:
+                                    # Use number_input for numerical features
+                                    default_val = float(sample.get(col, 0))
+                                    features[col] = st.number_input(
+                                        label=col,
+                                        value=default_val,
+                                        step=1.0 if default_val > 10 else 0.1
+                                    )
+                                else:
+                                    # Use text_input for categorical features
+                                    features[col] = st.text_input(
+                                        label=col,
+                                        value=str(sample.get(col, ''))
+                                    )
+
+                        selected_model_manual = st.selectbox("Select model for prediction:", available_models, key="manual_model_select")
+
+                        submitted = st.form_submit_button("🔮 Predict Price (Manual)", type="primary")
+
+                        if submitted:
+                            # Manual prediction logic...
+                            with st.spinner("Making manual prediction..."):
+                                data_payload = {
+                                    "features": features,
+                                }
+                                headers = {
+                                    "Content-Type": "application/json"
+                                }
+                                params = {
+                                    "model_name": selected_model_manual
+                                }
+
+                                response = requests.post(f"{API_URL}/predict-manual", json=data_payload, params=params)
+
+                                if response.status_code == 200:
+                                    prediction = response.json()
+                                    predicted_price = prediction['predicted_price']
+                                    st.success(f"**Predicted House Price:** `${predicted_price:,.2f}`")
+                                else:
+                                    st.error(f"❌ Error during prediction: {response.text}")
+
+                else:
+                    st.error("Failed to fetch preprocessed sample from the backend.")
+            except requests.ConnectionError:
+                st.error("Could not connect to the backend.")
 
 # ============================================================================
 # MODEL ANALYSIS PAGE

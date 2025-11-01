@@ -133,6 +133,7 @@ class HousePriceModelTrainer:
         self.target_name = 'SalePrice'
         self.use_polynomial = False
         self.training_history = []
+        self.X_train_preprocessed_df = None
         
     def load_data(self, filepath_or_df, drop_columns=None):
         """
@@ -315,9 +316,30 @@ class HousePriceModelTrainer:
         self.preprocessors['scaler'] = StandardScaler()
         self.X_train = self.preprocessors['scaler'].fit_transform(X_train_final)
         self.X_test = self.preprocessors['scaler'].transform(X_test_final)
+
+        # Store a sample of preprocessed data
+        self.X_train_preprocessed_df = X_train_encoded.copy()
         
         print(f"\n✓ Features prepared: {self.X_train.shape}")
         return self
+
+    def get_preprocessed_sample(self):
+        """Returns a single sample of the preprocessed data"""
+        if self.X_train_preprocessed_df is None:
+            return None
+
+        sample = self.X_train_preprocessed_df.iloc[0].to_dict()
+
+        # JSON does not support NumPy data types.
+        for key, value in sample.items():
+            if hasattr(value, 'item'):
+                sample[key] = value.item()
+
+        return {
+            "sample": sample,
+            "numeric_columns": self.num_cols,
+            "categorical_columns": self.cat_cols
+        }
     
     def get_model_configs(self):
         """Get model configurations for Optuna optimization"""
